@@ -1,0 +1,31 @@
+# Omnigent server on RackNerd, backed by PostgreSQL (database) and Cloudflare R2
+# (artifact store, via omnigent's native S3 backend over the R2 S3 API).
+#
+# Thin layer on the official server image that adds ONLY what the OSS Docker
+# entrypoint needs but the published image omits: the `s3` extra (boto3) for the
+# R2 artifact store. (The published image builds with OMNIGENT_EXTRAS="" by
+# default — see deploy/docker/Dockerfile — so S3ArtifactStore would ImportError
+# without this.) Plus a boot shim that derives config.yaml (the AI-Gateway llm:
+# block) from env, then hands off to the image's real OSS entrypoint.
+#
+# No Cloudflare D1 dialect / sitecustomize.py here: Postgres is a first-class
+# SQLAlchemy backend, so DATABASE_URL is a plain postgresql:// URL and the image's
+# own entrypoint normalizes it to psycopg3.
+FROM ghcr.io/omnigent-ai/omnigent-server:latest
+
+USER root
+# S3 artifact backend (Cloudflare R2 over the S3 API). Matches the `s3` extra
+# in omnigent's pyproject: boto3 + botocore.
+RUN /opt/venv/bin/pip install --no-cache-dir "boto3>=1.30,<2" "botocore>=1.30,<2"
+
+ENV OMNIGENT_ANALYTICS=0
+ENV DO_NOT_TRACK=1
+
+# Boot shim: writes /tmp/omnigent-config.yaml (AI-Gateway llm: block) from env
+# ONLY when OMNIGENT_LLM_BASE_URL is set, then execs the image's real OSS
+# entrypoint (deploy/docker/entrypoint.py), which runs Alembic migrations and
+# boots uvicorn. SSO/OIDC is pure env — no config file needed.
+COPY entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh
+
+CMD ["/app/entrypoint.sh"]

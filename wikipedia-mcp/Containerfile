@@ -1,0 +1,23 @@
+# Wikipedia-MCP-Server (Streamable HTTP) aus dem PyPI-Paket.
+#
+# Upstream (Rudra-ravi/wikipedia-mcp) hat kein Registry-Image, nur einen
+# Dockerfile-Snapshot im Repo, dessen CMD stdio ist. Hier installieren wir
+# das gepinnte PyPI-Release und stellen per CMD direkt auf den
+# Streamable-HTTP-Transport um (unterstützt seit v2.x, multi-arch AMD64/ARM64).
+#
+# - `--host ::` statt 0.0.0.0: IPv6-only-K8s-Cluster — die Kubelet-Probe
+#   dialt die IPv6-Pod-IP, 0.0.0.0 wäre ein reiner IPv4-Socket.
+# - `--path /mcp`: fester Endpoint (Service/Backend/Target).
+# - Kein Auth (`--auth-mode` entfällt): Server hängt hinter agentgateway/
+#   Keycloak, Wikipedia-API anonym (WIKIPEDIA_ACCESS_TOKEN optional).
+FROM docker.io/library/python:3.13-slim
+
+RUN pip install --no-cache-dir "wikipedia-mcp==2.0.1"
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+ENTRYPOINT ["wikipedia-mcp"]
+CMD ["--transport", "streamable-http", "--host", "::", "--port", "8080", "--path", "/mcp"]
+
+EXPOSE 8080
